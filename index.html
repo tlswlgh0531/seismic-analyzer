@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>지진파 분석기</title>
+<link rel="icon" type="image/png" href="seismic_favicon.png">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Noto+Sans+KR:wght@300;400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<style>
+:root {
+  --bg:#0D0F14;--surface:#151820;--border:#1E2330;
+  --accent:#00FFB2;--accent2:#FF4B6E;--accent3:#4B8EFF;
+  --text:#E8EAF0;--muted:#5A6070;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{background:var(--bg);color:var(--text);font-family:'Noto Sans KR',sans-serif;height:100vh;overflow:hidden;display:flex;flex-direction:column;}
+body::before{content:'';position:fixed;inset:0;background-image:linear-gradient(rgba(0,255,178,0.03) 1px,transparent 1px),linear-gradient(90deg,rgba(0,255,178,0.03) 1px,transparent 1px);background-size:40px 40px;pointer-events:none;z-index:0;}
+header{padding:14px 28px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:16px;z-index:10;flex-shrink:0;}
+.logo{font-family:'Space Mono',monospace;font-size:17px;font-weight:700;color:var(--accent);}
+.logo span{color:var(--muted);}
+.header-desc{font-size:10px;color:var(--muted);font-family:'Space Mono',monospace;border-left:1px solid var(--border);padding-left:14px;letter-spacing:1px;}
+.main{display:grid;grid-template-columns:1fr 350px;flex:1;overflow:hidden;position:relative;z-index:1;}
+#map{width:100%;height:100%;}
+.sidebar{background:var(--surface);border-left:1px solid var(--border);overflow-y:auto;display:flex;flex-direction:column;}
+.sidebar::-webkit-scrollbar{width:3px;}
+.sidebar::-webkit-scrollbar-thumb{background:var(--border);}
+
+/* 예제 버튼 */
+.presets{padding:12px 16px;border-bottom:1px solid var(--border);}
+.preset-label{font-family:'Space Mono',monospace;font-size:9px;color:var(--accent);letter-spacing:3px;margin-bottom:8px;}
+.preset-btns{display:flex;flex-direction:column;gap:6px;}
+.preset-btn{padding:8px 12px;background:var(--bg);border:1px solid var(--border);color:var(--text);font-family:'Noto Sans KR',sans-serif;font-size:11px;cursor:pointer;text-align:left;transition:all 0.2s;border-radius:3px;}
+.preset-btn:hover{border-color:var(--accent);color:var(--accent);}
+.preset-btn .magnitude{font-family:'Space Mono',monospace;font-size:10px;color:var(--muted);margin-left:6px;}
+
+.wave-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px 16px;border-bottom:1px solid var(--border);}
+.wave-card{padding:9px;border-radius:4px;text-align:center;}
+.p-card{background:rgba(75,142,255,0.06);border:1px solid rgba(75,142,255,0.2);}
+.s-card{background:rgba(255,75,110,0.06);border:1px solid rgba(255,75,110,0.2);}
+.wave-title{font-family:'Space Mono',monospace;font-size:15px;font-weight:700;margin-bottom:3px;}
+.p-card .wave-title{color:var(--accent3);}
+.s-card .wave-title{color:var(--accent2);}
+.wave-desc{font-size:9px;color:var(--muted);line-height:1.5;}
+
+.stations{padding:12px 16px;flex:1;}
+.scard{background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:12px;margin-bottom:8px;transition:all 0.2s;}
+.scard.active{border-color:var(--accent);box-shadow:0 0 10px rgba(0,255,178,0.1);}
+.scard-head{display:flex;align-items:center;gap:9px;margin-bottom:9px;}
+.snum{width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:'Space Mono',monospace;font-size:9px;font-weight:700;flex-shrink:0;}
+.s1 .snum{background:rgba(0,255,178,0.15);color:var(--accent);}
+.s2 .snum{background:rgba(75,142,255,0.15);color:var(--accent3);}
+.s3 .snum{background:rgba(255,75,110,0.15);color:var(--accent2);}
+.sname{font-size:12px;font-weight:700;}
+.scoords{font-family:'Space Mono',monospace;font-size:9px;color:var(--muted);margin-top:2px;}
+.time-row{display:grid;grid-template-columns:1fr 1fr;gap:7px;}
+.tg label{display:block;font-family:'Space Mono',monospace;font-size:8px;color:var(--muted);letter-spacing:1px;margin-bottom:4px;}
+.tg input{width:100%;background:var(--surface);border:1px solid var(--border);color:var(--text);padding:6px 8px;font-family:'Space Mono',monospace;font-size:11px;border-radius:3px;outline:none;transition:border-color 0.2s;}
+.tg.p input:focus{border-color:var(--accent3);}
+.tg.s input:focus{border-color:var(--accent2);}
+
+.analyze-btn{margin:12px 16px;padding:13px;background:var(--accent);color:#0D0F14;border:none;font-family:'Space Mono',monospace;font-size:11px;font-weight:700;letter-spacing:2px;cursor:pointer;transition:all 0.2s;}
+.analyze-btn:hover{background:#00E09E;}
+.analyze-btn:disabled{background:var(--border);color:var(--muted);cursor:not-allowed;}
+
+/* 결과 */
+.result{margin:0 16px 12px;background:var(--bg);border:1px solid rgba(0,255,178,0.2);border-radius:4px;display:none;}
+.result.show{display:block;}
+.result-head{padding:9px 13px;background:rgba(0,255,178,0.05);border-bottom:1px solid var(--border);font-family:'Space Mono',monospace;font-size:9px;color:var(--accent);letter-spacing:2px;}
+.result-body{padding:12px;}
+.ri{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--border);font-size:11px;}
+.ri:last-child{border:none;}
+.rl{color:var(--muted);}
+.rv{font-family:'Space Mono',monospace;color:var(--accent);}
+
+/* 규모 박스 */
+.magnitude-box{margin-top:10px;padding:12px;border-radius:3px;text-align:center;}
+.mag-label{font-family:'Space Mono',monospace;font-size:9px;color:var(--muted);letter-spacing:2px;margin-bottom:6px;}
+.mag-value{font-family:'Space Mono',monospace;font-size:28px;font-weight:700;margin-bottom:4px;}
+.mag-desc{font-size:11px;color:var(--muted);}
+
+.epicenter-box{margin-top:10px;padding:10px;background:rgba(255,75,110,0.05);border:1px solid rgba(255,75,110,0.2);border-radius:3px;text-align:center;}
+.el{font-family:'Space Mono',monospace;font-size:8px;color:var(--muted);letter-spacing:2px;margin-bottom:5px;}
+.ev{font-family:'Space Mono',monospace;font-size:12px;color:var(--accent2);font-weight:700;}
+
+/* 공유/캡처 버튼 */
+.share-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 16px 10px;}
+.share-btn{padding:9px;background:transparent;border:1px solid var(--border);color:var(--muted);font-family:'Space Mono',monospace;font-size:9px;cursor:pointer;transition:all 0.2s;text-align:center;}
+.share-btn:hover{border-color:var(--accent3);color:var(--accent3);}
+.capture-btn:hover{border-color:var(--accent);color:var(--accent);}
+
+.reset-btn{margin:0 16px 16px;padding:8px;background:transparent;color:var(--muted);border:1px solid var(--border);font-family:'Space Mono',monospace;font-size:9px;cursor:pointer;transition:all 0.2s;width:calc(100% - 32px);}
+.reset-btn:hover{border-color:var(--accent2);color:var(--accent2);}
+
+.map-hint{position:absolute;top:14px;left:14px;z-index:1000;background:rgba(13,15,20,0.92);border:1px solid var(--border);padding:9px 13px;font-family:'Space Mono',monospace;font-size:10px;color:var(--accent);letter-spacing:1px;backdrop-filter:blur(10px);}
+
+/* 파형 캔버스 오버레이 */
+#waveCanvas{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:500;}
+
+/* 토스트 */
+.toast{position:fixed;bottom:30px;left:50%;transform:translateX(-50%);background:var(--surface);border:1px solid var(--accent);color:var(--accent);font-family:'Space Mono',monospace;font-size:11px;padding:10px 20px;z-index:9999;opacity:0;transition:opacity 0.3s;pointer-events:none;}
+.toast.show{opacity:1;}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">SEISMIC<span>.ANALYZER</span></div>
+  <div class="header-desc">// P파 · S파 분석 및 진앙 추정 시스템</div>
+</header>
+<div class="main">
+  <div style="position:relative;">
+    <div id="map"></div>
+    <canvas id="waveCanvas"></canvas>
+    <div class="map-hint" id="mapHint">📍 지도를 클릭해서 관측소를 배치하세요 (3곳)</div>
+  </div>
+  <div class="sidebar">
+
+    <!-- 예제 데이터 -->
+    <div class="presets">
+      <div class="preset-label">// 실제 지진 예제</div>
+      <div class="preset-btns">
+        <button class="preset-btn" onclick="loadPreset('gyeongju')">🇰🇷 2016 경주 지진<span class="magnitude">M5.8</span></button>
+        <button class="preset-btn" onclick="loadPreset('pohang')">🇰🇷 2017 포항 지진<span class="magnitude">M5.4</span></button>
+        <button class="preset-btn" onclick="loadPreset('tohoku')">🇯🇵 2011 동일본 대지진<span class="magnitude">M9.0</span></button>
+      </div>
+    </div>
+
+    <div class="wave-grid">
+      <div class="wave-card p-card">
+        <div class="wave-title">P파</div>
+        <div class="wave-desc">종파 · 먼저 도착<br>모든 매질 통과</div>
+      </div>
+      <div class="wave-card s-card">
+        <div class="wave-title">S파</div>
+        <div class="wave-desc">횡파 · 나중 도착<br>고체만 통과</div>
+      </div>
+    </div>
+
+    <div class="stations">
+      <div class="scard s1" id="card1">
+        <div class="scard-head">
+          <div class="snum">01</div>
+          <div><div class="sname">관측소 1</div><div class="scoords" id="coords1">지도를 클릭해 위치 설정</div></div>
+        </div>
+        <div class="time-row" id="inputs1" style="display:none;">
+          <div class="tg p"><label>P파 도착 (초)</label><input type="number" id="p1" placeholder="예: 10.5" step="0.1" min="0"></div>
+          <div class="tg s"><label>S파 도착 (초)</label><input type="number" id="s1" placeholder="예: 18.2" step="0.1" min="0"></div>
+        </div>
+      </div>
+      <div class="scard s2" id="card2">
+        <div class="scard-head">
+          <div class="snum">02</div>
+          <div><div class="sname">관측소 2</div><div class="scoords" id="coords2">지도를 클릭해 위치 설정</div></div>
+        </div>
+        <div class="time-row" id="inputs2" style="display:none;">
+          <div class="tg p"><label>P파 도착 (초)</label><input type="number" id="p2" placeholder="예: 12.0" step="0.1" min="0"></div>
+          <div class="tg s"><label>S파 도착 (초)</label><input type="number" id="s2" placeholder="예: 21.5" step="0.1" min="0"></div>
+        </div>
+      </div>
+      <div class="scard s3" id="card3">
+        <div class="scard-head">
+          <div class="snum">03</div>
+          <div><div class="sname">관측소 3</div><div class="scoords" id="coords3">지도를 클릭해 위치 설정</div></div>
+        </div>
+        <div class="time-row" id="inputs3" style="display:none;">
+          <div class="tg p"><label>P파 도착 (초)</label><input type="number" id="p3" placeholder="예: 15.3" step="0.1" min="0"></div>
+          <div class="tg s"><label>S파 도착 (초)</label><input type="number" id="s3" placeholder="예: 27.8" step="0.1" min="0"></div>
+        </div>
+      </div>
+    </div>
+
+    <button class="analyze-btn" id="analyzeBtn" onclick="analyze()" disabled>▶ 진앙 분석하기</button>
+
+    <div class="result" id="resultPanel">
+      <div class="result-head">// 분석 결과</div>
+      <div class="result-body" id="resultBody"></div>
+    </div>
+
+    <div class="share-row" id="shareRow" style="display:none;">
+      <button class="share-btn" onclick="shareLink()">🔗 링크 공유</button>
+      <button class="share-btn capture-btn" onclick="captureScreen()">📸 캡처</button>
+    </div>
+
+    <button class="reset-btn" onclick="resetAll()">↺ 초기화</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ── 지도 초기화 ──
+const map = L.map('map', {
+  center:[36.5,127.5], zoom:6, dragging:false,
+  minZoom:3, maxBounds:[[-90,-180],[90,180]], maxBoundsViscosity:1.0
+});
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution:'© OpenStreetMap', maxZoom:19, noWrap:true
+}).addTo(map);
+
+// 우클릭 드래그
+let isDragging=false, dragStart=null, mapStartCenter=null;
+document.getElementById('map').addEventListener('mousedown',e=>{
+  if(e.button===2){isDragging=true;dragStart={x:e.clientX,y:e.clientY};mapStartCenter=map.getCenter();e.preventDefault();}
+});
+document.addEventListener('mousemove',e=>{
+  if(!isDragging)return;
+  const dx=e.clientX-dragStart.x,dy=e.clientY-dragStart.y;
+  const zoom=map.getZoom(),scale=Math.pow(2,zoom);
+  map.setView([mapStartCenter.lat+dy/(256*scale/180),mapStartCenter.lng-dx/(256*scale/360)],zoom,{animate:false});
+});
+document.addEventListener('mouseup',e=>{if(e.button===2)isDragging=false;});
+document.getElementById('map').addEventListener('contextmenu',e=>e.preventDefault());
+
+// ── 상태 ──
+const stations=[null,null,null], markers=[null,null,null], circles=[null,null,null];
+const COLORS=['#00FFB2','#4B8EFF','#FF4B6E'];
+let epicenterMarker=null, stationCount=0;
+let waveAnim=null, waveStartTime=null, epicenterPoint=null;
+
+function mkIcon(n,c){
+  return L.divIcon({className:'',html:`<div style="width:26px;height:26px;border-radius:50%;background:${c}22;border:2px solid ${c};display:flex;align-items:center;justify-content:center;font-family:monospace;font-size:10px;font-weight:700;color:${c};">${n}</div>`,iconSize:[26,26],iconAnchor:[13,13]});
+}
+
+map.on('click',function(e){
+  if(stationCount>=3)return;
+  const i=stationCount,lat=e.latlng.lat,lng=e.latlng.lng;
+  stations[i]={lat,lng};
+  if(markers[i])markers[i].remove();
+  markers[i]=L.marker([lat,lng],{icon:mkIcon(i+1,COLORS[i])}).addTo(map);
+  document.getElementById('coords'+(i+1)).textContent=lat.toFixed(4)+'°N, '+lng.toFixed(4)+'°E';
+  document.getElementById('inputs'+(i+1)).style.display='grid';
+  document.getElementById('card'+(i+1)).classList.add('active');
+  stationCount++;
+  if(stationCount===3){
+    document.getElementById('mapHint').textContent='✅ 3곳 설정 완료! 시간 입력 후 분석하세요.';
+    document.getElementById('analyzeBtn').disabled=false;
+  } else {
+    document.getElementById('mapHint').textContent='📍 '+(3-stationCount)+'곳 더 클릭하세요';
+  }
+});
+
+// ── 계산 ──
+const VP=6.0, VS=3.5;
+
+function haversineDist(lat1,lng1,lat2,lng2){
+  const R=6371,dLat=(lat2-lat1)*Math.PI/180,dLng=(lng2-lng1)*Math.PI/180;
+  const a=Math.sin(dLat/2)**2+Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLng/2)**2;
+  return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+
+function findEpicenter(s,r){
+  let lat=(s[0].lat+s[1].lat+s[2].lat)/3,lng=(s[0].lng+s[1].lng+s[2].lng)/3,step=2;
+  for(let i=0;i<8000;i++){
+    let best=Infinity,bl=lat,bn=lng,moved=false;
+    for(const[dl,dn] of [[step,0],[-step,0],[0,step],[0,-step],[0,0]]){
+      const tl=lat+dl,tn=lng+dn;
+      const err=r.reduce((a,ri,j)=>{const d=haversineDist(tl,tn,s[j].lat,s[j].lng);return a+(d-ri)**2;},0);
+      if(err<best){best=err;bl=tl;bn=tn;if(dl||dn)moved=true;}
+    }
+    lat=bl;lng=bn;
+    if(!moved)step*=0.5;
+    if(step<0.00001)break;
+  }
+  return{lat,lng};
+}
+
+// 리히터 규모 추정 (교육용 근사값)
+function estimateMagnitude(distances, psTimes){
+  // ML ≈ log10(거리km * PS시) 에 기반한 교육용 근사식
+  const avgDist = distances.reduce((a,b)=>a+b,0)/distances.length;
+  const avgPS = psTimes.reduce((a,b)=>a+b,0)/psTimes.length;
+  const mag = Math.log10(avgDist * avgPS) * 0.85 + 1.2;
+  return Math.max(1, Math.min(9.9, mag));
+}
+
+function getMagInfo(mag){
+  if(mag<2) return {color:'#888', desc:'미소 지진 (거의 느끼지 못함)'};
+  if(mag<3) return {color:'#aaa', desc:'약진 (예민한 사람만 느낌)'};
+  if(mag<4) return {color:'#FFD700', desc:'경진 (실내에서 느낌)'};
+  if(mag<5) return {color:'#FFA500', desc:'중진 (창문이 흔들림)'};
+  if(mag<6) return {color:'#FF6347', desc:'강진 (건물에 피해 가능)'};
+  if(mag<7) return {color:'#FF4B6E', desc:'대지진 (심각한 피해)'};
+  return {color:'#FF0000', desc:'초대지진 (극심한 피해)'};
+}
+
+// ── 파형 애니메이션 ──
+function startWaveAnimation(epicLat, epicLng, maxRadius){
+  const canvas=document.getElementById('waveCanvas');
+  const mapEl=document.getElementById('map');
+  canvas.width=mapEl.clientWidth;
+  canvas.height=mapEl.clientHeight;
+  const ctx=canvas.getContext('2d');
+
+  if(waveAnim)cancelAnimationFrame(waveAnim);
+  waveStartTime=performance.now();
+
+  const waves=[
+    {speed:1.5, color:'rgba(75,142,255,', label:'P파'},
+    {speed:1.0, color:'rgba(255,75,110,', label:'S파'},
+  ];
+
+  function draw(now){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    const elapsed=(now-waveStartTime)/1000;
+
+    waves.forEach(w=>{
+      for(let rep=0;rep<3;rep++){
+        const t=elapsed - rep*1.5;
+        if(t<0)return;
+        const radiusKm=t*w.speed*60;
+        if(radiusKm>maxRadius*2.5)return;
+
+        const point=map.latLngToContainerPoint([epicLat,epicLng]);
+        // km → pixel 변환
+        const refPoint=map.latLngToContainerPoint([epicLat, epicLng+1]);
+        const pxPerDeg=Math.abs(refPoint.x-point.x);
+        const pxPerKm=pxPerDeg/111;
+        const radiusPx=radiusKm*pxPerKm;
+
+        const alpha=Math.max(0, 0.6-rep*0.2 - t*0.04);
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, radiusPx, 0, Math.PI*2);
+        ctx.strokeStyle=w.color+alpha+')';
+        ctx.lineWidth=2;
+        ctx.stroke();
+      }
+    });
+
+    waveAnim=requestAnimationFrame(draw);
+  }
+  waveAnim=requestAnimationFrame(draw);
+
+  // 10초 후 정지
+  setTimeout(()=>{
+    cancelAnimationFrame(waveAnim);
+    waveAnim=null;
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+  },10000);
+}
+
+// ── 분석 ──
+function analyze(){
+  const vals=[[],[],[]];
+  for(let i=0;i<3;i++){
+    vals[i][0]=parseFloat(document.getElementById('p'+(i+1)).value);
+    vals[i][1]=parseFloat(document.getElementById('s'+(i+1)).value);
+  }
+  if(vals.flat().some(v=>isNaN(v))){showToast('⚠️ 모든 시간 값을 입력해주세요!');return;}
+  if(vals.some(v=>v[1]<=v[0])){showToast('⚠️ S파 도착 시간은 P파보다 커야 해요!');return;}
+
+  const factor=1/VS-1/VP;
+  const ps=vals.map(v=>v[1]-v[0]);
+  const r=ps.map(p=>p/factor);
+
+  circles.forEach(c=>{if(c)c.remove();});
+  if(epicenterMarker)epicenterMarker.remove();
+
+  r.forEach((ri,i)=>{
+    circles[i]=L.circle([stations[i].lat,stations[i].lng],{
+      radius:ri*1000,color:COLORS[i],fillColor:COLORS[i],fillOpacity:0.04,weight:1.5,dashArray:'5 5'
+    }).addTo(map);
+  });
+
+  const ep=findEpicenter(stations,r);
+  epicenterPoint=ep;
+
+  epicenterMarker=L.marker([ep.lat,ep.lng],{icon:L.divIcon({className:'',
+    html:`<div style="width:22px;height:22px;border-radius:50%;background:#FF4B6E;box-shadow:0 0 25px #FF4B6E;border:2px solid white;"></div>`,
+    iconSize:[22,22],iconAnchor:[11,11]
+  })}).addTo(map);
+  epicenterMarker.bindPopup(`<div style="font-family:monospace;font-size:11px;color:#FF4B6E;"><b>추정 진앙</b><br>${ep.lat.toFixed(4)}°N<br>${ep.lng.toFixed(4)}°E</div>`).openPopup();
+
+  const mag=estimateMagnitude(r, ps);
+  const magInfo=getMagInfo(mag);
+
+  document.getElementById('resultPanel').classList.add('show');
+  document.getElementById('shareRow').style.display='grid';
+
+  let html='';
+  ps.forEach((p,i)=>{html+=`<div class="ri"><span class="rl">관측소${i+1} PS시</span><span class="rv">${p.toFixed(2)}초</span></div>`;});
+  r.forEach((ri,i)=>{html+=`<div class="ri"><span class="rl">관측소${i+1} 진원거리</span><span class="rv">${ri.toFixed(1)} km</span></div>`;});
+  html+=`
+    <div class="magnitude-box" style="background:${magInfo.color}11;border:1px solid ${magInfo.color}44;">
+      <div class="mag-label">// 추정 규모 (교육용)</div>
+      <div class="mag-value" style="color:${magInfo.color};">M ${mag.toFixed(1)}</div>
+      <div class="mag-desc">${magInfo.desc}</div>
+    </div>
+    <div class="epicenter-box">
+      <div class="el">// 추정 진앙 위치</div>
+      <div class="ev">${ep.lat.toFixed(4)}°N, ${ep.lng.toFixed(4)}°E</div>
+    </div>`;
+  document.getElementById('resultBody').innerHTML=html;
+
+  map.setView([ep.lat,ep.lng],6);
+
+  // 파형 애니메이션 시작
+  const maxR=Math.max(...r);
+  startWaveAnimation(ep.lat, ep.lng, maxR);
+}
+
+// ── 예제 데이터 ──
+const PRESETS={
+  gyeongju:{
+    name:'2016 경주 지진',
+    center:[35.77,129.19],
+    zoom:7,
+    stations:[
+      {lat:36.35,lng:128.02,p:14.2,s:24.8},
+      {lat:35.15,lng:128.70,p:11.8,s:20.5},
+      {lat:36.98,lng:129.42,p:13.5,s:23.6}
+    ]
+  },
+  pohang:{
+    name:'2017 포항 지진',
+    center:[36.11,129.36],
+    zoom:7,
+    stations:[
+      {lat:36.35,lng:128.02,p:15.1,s:26.4},
+      {lat:37.45,lng:129.17,p:14.8,s:25.9},
+      {lat:35.15,lng:128.70,p:13.2,s:23.1}
+    ]
+  },
+  tohoku:{
+    name:'2011 동일본 대지진',
+    center:[38.3,142.37],
+    zoom:5,
+    stations:[
+      {lat:35.68,lng:139.69,p:47.2,s:82.5},
+      {lat:41.83,lng:140.74,p:28.6,s:50.0},
+      {lat:43.06,lng:141.35,p:32.1,s:56.2}
+    ]
+  }
+};
+
+function loadPreset(key){
+  resetAll();
+  const preset=PRESETS[key];
+  map.setView(preset.center, preset.zoom);
+
+  preset.stations.forEach((s,i)=>{
+    stations[i]={lat:s.lat,lng:s.lng};
+    if(markers[i])markers[i].remove();
+    markers[i]=L.marker([s.lat,s.lng],{icon:mkIcon(i+1,COLORS[i])}).addTo(map);
+    document.getElementById('coords'+(i+1)).textContent=s.lat.toFixed(4)+'°N, '+s.lng.toFixed(4)+'°E';
+    document.getElementById('inputs'+(i+1)).style.display='grid';
+    document.getElementById('card'+(i+1)).classList.add('active');
+    document.getElementById('p'+(i+1)).value=s.p;
+    document.getElementById('s'+(i+1)).value=s.s;
+  });
+
+  stationCount=3;
+  document.getElementById('mapHint').textContent='✅ '+preset.name+' 데이터 로드 완료!';
+  document.getElementById('analyzeBtn').disabled=false;
+
+  showToast('📊 '+preset.name+' 데이터를 불러왔어요!');
+}
+
+// ── 공유 기능 ──
+function shareLink(){
+  if(!epicenterPoint){showToast('⚠️ 먼저 분석을 실행해주세요!');return;}
+
+  const data={
+    stations:stations.map((s,i)=>({
+      lat:s.lat,lng:s.lng,
+      p:parseFloat(document.getElementById('p'+(i+1)).value),
+      s:parseFloat(document.getElementById('s'+(i+1)).value)
+    }))
+  };
+  const encoded=btoa(JSON.stringify(data));
+  const url=window.location.href.split('?')[0]+'?data='+encoded;
+
+  navigator.clipboard.writeText(url).then(()=>{
+    showToast('🔗 링크가 클립보드에 복사됐어요!');
+  }).catch(()=>{
+    prompt('이 링크를 복사하세요:', url);
+  });
+}
+
+function captureScreen(){
+  showToast('📸 캡처 중...');
+  html2canvas(document.querySelector('.main')).then(canvas=>{
+    const link=document.createElement('a');
+    link.download='seismic-analysis.png';
+    link.href=canvas.toDataURL();
+    link.click();
+    showToast('✅ 캡처 완료!');
+  });
+}
+
+// URL 파라미터로 데이터 로드
+function loadFromURL(){
+  const params=new URLSearchParams(window.location.search);
+  const data=params.get('data');
+  if(!data)return;
+  try{
+    const parsed=JSON.parse(atob(data));
+    resetAll();
+    parsed.stations.forEach((s,i)=>{
+      stations[i]={lat:s.lat,lng:s.lng};
+      markers[i]=L.marker([s.lat,s.lng],{icon:mkIcon(i+1,COLORS[i])}).addTo(map);
+      document.getElementById('coords'+(i+1)).textContent=s.lat.toFixed(4)+'°N, '+s.lng.toFixed(4)+'°E';
+      document.getElementById('inputs'+(i+1)).style.display='grid';
+      document.getElementById('card'+(i+1)).classList.add('active');
+      document.getElementById('p'+(i+1)).value=s.p;
+      document.getElementById('s'+(i+1)).value=s.s;
+    });
+    stationCount=3;
+    document.getElementById('analyzeBtn').disabled=false;
+    document.getElementById('mapHint').textContent='✅ 공유된 데이터를 불러왔어요!';
+    showToast('🔗 공유된 분석 데이터를 불러왔어요!');
+    setTimeout(analyze, 500);
+  }catch(e){}
+}
+
+// ── 초기화 ──
+function resetAll(){
+  stations.fill(null);
+  markers.forEach(m=>{if(m)m.remove();});markers.fill(null);
+  circles.forEach(c=>{if(c)c.remove();});circles.fill(null);
+  if(epicenterMarker){epicenterMarker.remove();epicenterMarker=null;}
+  if(waveAnim){cancelAnimationFrame(waveAnim);waveAnim=null;}
+  const ctx=document.getElementById('waveCanvas').getContext('2d');
+  ctx.clearRect(0,0,9999,9999);
+  stationCount=0;epicenterPoint=null;
+  for(let i=1;i<=3;i++){
+    document.getElementById('coords'+i).textContent='지도를 클릭해 위치 설정';
+    document.getElementById('inputs'+i).style.display='none';
+    document.getElementById('card'+i).classList.remove('active');
+    document.getElementById('p'+i).value='';
+    document.getElementById('s'+i).value='';
+  }
+  document.getElementById('analyzeBtn').disabled=true;
+  document.getElementById('resultPanel').classList.remove('show');
+  document.getElementById('shareRow').style.display='none';
+  document.getElementById('mapHint').textContent='📍 지도를 클릭해서 관측소를 배치하세요 (3곳)';
+}
+
+// ── 토스트 ──
+function showToast(msg){
+  const t=document.getElementById('toast');
+  t.textContent=msg;
+  t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'),2500);
+}
+
+// 캔버스 크기 동기화
+window.addEventListener('resize',()=>{
+  const c=document.getElementById('waveCanvas');
+  const m=document.getElementById('map');
+  c.width=m.clientWidth;c.height=m.clientHeight;
+});
+
+loadFromURL();
+</script>
+</body>
+</html>
